@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">FluxTree</string>
+    <string name="tagline_t0">DD-15 · Deterministic T0 Engine · 0% LLM</string>
+    <string name="nav_scout">Scout</string>
+    <string name="nav_gems">Gems</string>
+    <string name="nav_stage">Stage</string>
+    <string name="nav_vault">Vault</string>
+    <string name="action_mount_source">Mount Source Folder</string>
+    <string name="action_mount_dest">Pick Destination Root</string>
+    <string name="action_load_sandbox">Run Local Sandbox Tree</string>
+    <string name="action_stage_plan">Stage Plan</string>
+    <string name="action_approve_plan">Approve Zero-Collision Plan</string>
+    <string name="action_execute_copy">Execute Copy-Only</string>
+    <string name="action_dry_run">Dry Run Preview</string>
+    <string name="action_export_bundle">Export AGY CLI / AI Studio Kit</string>
+    <string name="badge_zero_mutations">sourceMutations = 0 · Copy-Only</string>
+    <string name="cd_banner">Topographic directory tree cartography artwork</string>
+    <string name="cd_toggle_scrub">Toggle directory scrub selection</string>
+    <string name="cd_unfold_stub">Unfold pointer stub into verified full copy</string>
+    <string name="cd_inspect_capsule">Inspect atomic repository capsule metadata and unfold script</string>
+    <string name="cd_copy_cli">Copy AGY CLI command</string>
+</resources>

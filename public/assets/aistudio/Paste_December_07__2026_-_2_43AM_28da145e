@@ -1,0 +1,551 @@
+Google Doc immediately using the already-signed-in gdrive, gsheets, and gdocs CLIs.
+Pre-installed google-api-python-client, google-auth-oauthlib, pypdf, and python-docx in this VM so both --use-workspace-cli and direct Google API modes run out of the box.
+
+LockService Concurrency Guard & Active-Checkpoint Resume in Apps Script
+
+Wrapped startManifestScan and continueManifestScan in LockService.getScriptLock() so overlapping manual clicks and scheduled triggers cannot collide.
+If a scheduled incremental trigger fires while a multi-slice crawl is already mid-flight, startManifestScan now detects and resumes the active checkpoint instead of overwriting progress.
+
+Lean Apps Script Checkpoints (~50% Smaller State Payload)
+
+Removed priorFileIndex from _drive_manifest_checkpoint.json and hydrated it on-demand in executeScanSlice_ from manifest.json (or the Sheet fallback). On multi-thousand-file repositories, this prevents checkpoint serialization bloat across 4.5-minute continuation slices.
+
+True Resumable Checkpoints in Python (completedEntries)
+
+Upgraded run_crawl so _drive_manifest_checkpoint.json stores completedEntries every 25 files (--checkpoint-every 25) and automatically resumes from already-parsed entries if a long multi-exhibit PDF crawl is interrupted.
+
+In-Place Google Doc HTML Conversion & Quick-Lookup Tables
+
+Explicitly passed mimeType: "application/vnd.google-apps.document" on Drive.Files.update in both upsertCanonicalGoogleDoc_ and upsert_drive_file so Drive v3 reliably re-renders HTML updates into native Google Docs elements rather than raw HTML text.
+Added the Quick-Lookup Case Number and Quick-Lookup Statute & Rule HTML tables to renderManifestHtmlForGoogleDoc and render_manifest_html_for_google_doc so the Canonical Google Doc has 100% structural parity with MANIFEST.md.
+
+Lossless Sheet Fallback Excerpt Round-Tripping
+
+Added parseExcerptsCell_ to reconstructPriorManifestFromSheet_ so even if manifest.json is ever deleted from Drive, reconstructing incremental cache state from the Files Sheet tab preserves all verbatim pivotalExcerpts (category, date, locationHint, quote).
+
+Real-World Legal Filing Precision Fixes (Verified Against Live Drive Filing)
+
+Tested a read-only live crawl against your Lyon County Filings End of 2026 folder (1ziGt5stoU7A4Ulp7y_RFpwSOGluOzCth → Rosingana_Motion_Substitution_IAC_NRS176-165_26-CR-00251.docx) and tuned three real-document edge cases across both JS and Python:
+Title-first Order vs. Motion disambiguation (classifyDocumentType / classify_document_type): Motion_Substitution... (which contains "AND ORDER DIRECTING TRANSFER" in its caption) now classifies accurately as Motion / Legal Filing, while Order_Granting_Motion... classifies as Court Order / Ruling.
+Tightened Party v. Party entity regex to eliminate prose bleed (e.g., stripping In / See / Pursuant to prefixes before case citations like Young v. State and Brady v. Maryland).
+Protected single-letter initials (A.J.) in sentence splitting so synopsis sentences never clip mid-name.
+Verification Summary
+Apps Script VM + Multi-Slice Continuation Simulation (test_apps_script_logic.mjs): PASS — including simulated clock timeout forcing startManifestScan → _drive_manifest_checkpoint.json + one-shot trigger → continueManifestScan → COMPLETED.
+Python Cross-Runtime Parity, DOCX & Checkpoint Suite (test_parity_and_pipeline.py): 5/5 tests PASS.
+Read-Only Live Drive Smoke Test (--use-workspace-cli on 1ziGt5stoU7A4Ulp7y_RFpwSOGluOzCth, written only to local /tmp and cleaned up): PASS — extracted 26-CR-00251, NRS 176.165, NRS 174.035(3), NRS 199.280, NRS 53.045, Sixth Amendment, Fourteenth Amendment, entities, 4-sentence synopsis, and 5 dated/verbatim excerpts in <2 seconds.
+Ready to Run Against Your Live Drive?
+
+Everything is ready to execute right now. If you'd like me to run the first live index and provision your Master Sheet + Canonical Google Doc in Drive, just let me know which root folder(s) you want crawled — for example:
+
+Specific Lyon County folder(s) found in your Drive (e.g., Lyon County Filings End of 2026 (1ziGt5stoU7A4Ulp7y_RFpwSOGluOzCth), 0(0)0A - 7-Eleven & Lyon Ex Parte Duplicity Menz Rhea (1EqSRdevv1roxbzg16aBhfKUVjxXC9_ZP), AA Mdh Lyon County Misconduct (1nPsRlx8QcL8bMr6EfLzGJ3oOwgGfOdlL), AJR v Lyon County DA Writ Mandamus (1b-FiDI27Knk6HNWnyVsKRA8pX5GxHnjX), etc.), or
+Another specific Drive Folder ID / URL, or
+Your entire Drive (--entire-drive).
+Let's try a test run, see how you do. 
+Do you think you're capable of creating a GooG Doc / Sheets liviving file combination, where a central Dir Sheets links to any Dir Summary Docs (and vice verse?) 
+
+Caught and fixed a Drive query edge case with backslashes in folder names (\w Spinuzzi) — re-running the live crawl and bidirectional Sheet ↔ Directory Summary Docs sync now.
+
+Pass 1 completed cleanly (2 dirs, 8 files, 0 errors, with both Per-Directory Summary Docs, the Master Canonical Doc, and the 4-tab Central Sheet synced). Running Pass 2 now in incremental mode to verify live UNCHANGED_CACHED delta reuse and Run_Log audit trail appending.
+
+Yes — not only is a living bidirectional Google Sheet ↔ Per-Directory Summary Google Docs mesh doable, it is now built into both runtimes and deployed live on your Google Drive.
+
+1. Live Test Run Results (Lyon County Subtree)
+
+We ran a 2-pass live test (FULL fresh crawl followed immediately by an INCREMENTAL delta re-scrub) against your multi-folder Lyon County directory [0.44]: Timeline for Youngs hearing \w Spinuzzi (1wf5y3tH2S8g0l-fvYzVmiS0GzwOUQF_U, containing 2 folders and 8 Google Docs, PDFs, and Markdown records):
+
+Pass	Run ID	Mode	Crawl + Sync Time	Delta Breakdown	Errors
+Pass 1	run-20261205T034119Z	FULL	~34s (incl. PDF/Doc parsing + Sheet/Docs creation)	added=8, modified=0, cached=0, deleted=0	0
+Pass 2	run-20261205T034154Z	INCREMENTAL	~1s crawl (UNCHANGED_CACHED reuse)	added=0, modified=0, cached=8, deleted=0	0
+
+Extracted Live Evidentiary Signals (Zero Timeouts):
+
+Case Numbers: 26-CR-00251, 26-CV-0160, 25 CR 00598 3H, 25 TR 00178 3K
+Badges: Badge #0012, Badge #0166, Badge #0168
+Statutes & Rules: 25+ citations (NRS 176.165, NRS 199.120, NRS 199.280, NRS 239.010, NRS 34.160, NRCP 37(e), 42 U.S.C. § 12132, First Amendment, Fourteenth Amendment, etc.)
+Entities & Officers: Third Judicial District Court, Walker River Justice Court, Fernley Justice Court, Lyon County District Attorney's Office, Lyon County Sheriff's Office, Hon. Leon Aberasturi, Judge Spinuzzi, Judge Lori Matheus, Sheriff Brad Pope, Lt. Tyrell Joyner, Deputy Bryan Taylor, Officer Whizztaker, plus 3–5 sentence synopses and dated verbatim quotes per file.
+2. Your Living Bidirectional Google Sheet ↔ Summary Docs Hub
+
+All live outputs are organized inside AntiGravity_Central / 00_Drive_Manifest_Living_Index (Open Output Folder):
+
+Central Directory Hub (4-Tab Google Sheet):
+Master Drive Manifest — Central Directory Ledger
+Directories Tab (#gid=2026441787) — Column E (Dir Summary Doc (Living Link)) embeds native Google Drive Smart Chips linking straight to each folder's living Summary Google Doc, alongside clickable Folder URL links.
+Files Tab (#gid=849929660) — Column D (Parent Dir Summary Doc) links every file row to its parent folder's Summary Doc, while Column F links to the raw Drive file.
+Living Per-Directory Summary Google Docs (Spokes):
+Root Folder Spoke: Dir Summary — [0.44]: Timeline for Youngs hearing \w Spinuzzi [1wf5y3tH]
+Header links back to the Central Sheet's Directories and Files #gid= tabs, the Master Canonical Doc, the live Drive folder, and down into its child subfolder's Summary Doc.
+Child Subfolder Spoke: Dir Summary — Rough Drafts / Training Data\ [1CHyJbkC]
+Header includes ↑ Parent Dir Summary jumping back up to the root folder's Summary Doc, plus backlinks to the Central Sheet tabs and live Drive folder.
+Master Single-File LLM Context Exports:
+Master Drive Manifest (LLM Context) — Canonical Google Doc (with top-of-doc Quick-Lookup Case Number & Statute cross-reference tables)
+Drive manifest.json & MANIFEST.md (also mirrored locally in manifest.json and MANIFEST.md).
+3. How Both Runtimes Keep Links Stable Across Re-Scrubs
+Every folder's summaryDocId and summaryDocUrl are persisted inside manifest.json (directories[].summaryDocId). On incremental re-scrubs, both syncDirectorySummaryDocs_ in DriveManifestIndexer.gs and sync_directory_summary_docs_via_cli / sync_directory_summary_docs in drive_manifest_indexer.py update the existing Google Docs in-place so URLs, bookmarks, and Smart Chips never break.
+Full usage and scheduling instructions are updated in SETUP_AND_OPERATIONS.md and README.md, with all unit/parity suites passing (test_apps_script_logic.mjs and test_parity_and_pipeline.py).
+
+Would you like me to scale this crawl up to the parent 0(0)0A - 7-Eleven & Lyon Ex Parte Duplicity Menz Rhea folder (1EqSRdevv1roxbzg16aBhfKUVjxXC9_ZP) or across all of your Lyon County directories next?
+
+Master Drive Manifest — Central Directory Ledger
+Master Drive Manifest (LLM Context)
+Dir Summary — [0.44]: Timeline for Youngs hearing \w Spinuzzi [1wf5y3tH]
+Dir Summary — Rough Drafts / Training Data\ [1CHyJbkC]
+Excellent! Turned out impressively. 
+How much of that is AI / LLM based,; 
+How much GAS / Algoryhtmic / Heuristic? 
+Any improvements to be made, please do;- looked great to me though. 
+
+We also want to create a second variant of this mind,-
+Vis a vis the scan you did as a preliminary. 
+To do a first pass generalized Directories List assessment, 
+Before picking directories to scrub. 
+
+Anything else to plan before we task out goals ? 
+1. How Much Was AI/LLM vs. Algorithmic/GAS/Heuristic?
+
+100% Algorithmic / Heuristic (T0 Deterministic) — 0% LLM tokens.
+
+Every single output in that live test run — the case numbers (26-CR-00251, 26-CV-0160, 25 CR 00598 3H, 25 TR 00178 3K), badges, 25+ NRS/constitutional citations, party/judge extraction, document type classification, 3–5 sentence synopses, scored verbatim quotes with page/paragraph hints, incremental modifiedTime + md5Checksum delta checks, and the bidirectional Google Sheet Smart Chips ↔ Per-Directory Summary Docs mesh — was produced purely by deterministic regex, sentence-scoring heuristics, and Workspace API/CLI calls in extractIdentifiers, buildDeterministicSynopsis, and extractPivotalExcerpts (mirrored 1:1 in drive_manifest_indexer.py).
+
+Why that matters (aligned with local-first-triage & /goals Tier T0): It costs $0, never hallucinates case numbers or verbatim quotes, never hits LLM rate limits on nocturnal GAS triggers, and runs incremental passes in ~1 second.
+Optional LLM Layer (GEMINI_API_KEY / --llm-provider): Both runtimes do include an opt-in LLM synthesizer hook (tryLlmAnalysis_ / try_llm_analysis) if you ever want prose-polished synopses on specific folders, while keeping regex identifiers deterministic.
+Small Heuristic Polish Spotted: Auditing manifest.json from the live run turned up 3 minor entity-boundary edge cases ("ADA Retaliation", "DDA Disavowal", and markdown-pipe bleed "Justice Court Google"), which are queued as G1 in the plan so even edge-case prose stays 100% clean.
+2. Implementation Plan Ready (implementation_plan.md)
+
+I inspected your Drive root (120 top-level directories) and 00_Central_Design_Docs (DD-00 through DD-12), ran the /goals Stage 0 compute probe (T0 + T2 ceiling: 2 CPU / 7 GB RAM / no local Ollama / no external LLM keys), and drafted the full technical plan in implementation_plan.md for Variant 2: Preliminary Directory Discovery & Triage Scout + /goals staging.
+
+Before I write code or run modifying commands, let me know your preferences on the 3 quick design questions in the plan:
+
+Default Scout Depth: When Variant 2 scans your My Drive root (120 top-level folders), should the default triage view list depth = 2 (top-level folders + immediate subfolders, with deeper counts/bytes rolled up) or every nested subfolder recursively?
+DD-13 Registration (dd-repo-sync): Should we register this two-stage Drive Recon + Living Manifest Mesh as DD-13 in 00_Central_Design_Docs (DD_INDEX.md), or keep documentation local to drive-manifest-indexer/ + 00_Drive_Manifest_Living_Index?
+First Live Preliminary Scout Scope: Should our first live Variant 2 Scout survey all 120 top-level folders in My Drive (metadata-only, zero file reads) so you have a complete checkbox menu in Directory_Triage, or start scoped to your Lyon / 7-Eleven / ADA folders?
+Implementation Plan
+Proceeded with
+Implementation Plan
+
+Variant 2 (Preliminary Directory Discovery & Triage Scout), the Variant 1 heuristic refinements, DD-13 Design Doc sync, and a live 120-folder Stage 0 Triage across your entire My Drive are all complete and verified (./verify_all.sh passed with 0 errors).
+
+Full results, top-ranked directories, and your paste-ready /goals prompt are in walkthrough.md.
+
+Key Live Deliverables Ready for Your Review
+Interactive Selection Tab (Directory_Triage, 120 Directories w/ Native Checkboxes):
+Open Directory_Triage Tab (#gid=1101034394)
+Assessed all 120 top-level My Drive directories in ~95 seconds (0 file downloads, 0 LLM tokens) using drive_directory_scout.py (mirrored in runPreliminaryDirectoryScout).
+Auto-preselected (Scrub? = TRUE): 16 high-signal folders (Score >= 65, led by /0(0)0A - 7-Eleven & Lyon Ex Parte Duplicity Menz Rhea [93], /AJR v Grayhound [93], and /AA Mdh Lyon County Misconduct [87]), while automatically flagging .ipynb_checkpoints as SKIP_NOISE and 48 low-signal folders as DEFER_ARCHIVE.
+Executive Assessment Google Doc:
+Preliminary Drive Directory Assessment (Stage 0 Triage)
+Centralized Design Doc (DD-13):
+DD_13_DRIVE_RECON_AND_LIVING_MANIFEST_MESH.md mirrored to 00_Central_Design_Docs (1UxFPf9N-YEwKBxH-YX6vGI_n1XM9bPsV) and registered in DD_INDEX.md (1st2eceZgh7TxvZDJYeN9tzpP01P4w6lz).
+Next Step Before Running /goals
+
+Open Directory_Triage, check or uncheck any rows in Column A (Scrub?) — for instance, whether you also want the two Score = 64 folders (/AJR Medical from LYON RECONHCS and /Legal, Eth ~ 2) included — and tell me when to kick off the selective deep scrub (or paste the /goal block at the bottom of walkthrough.md).
+
+Preliminary Drive Directory Assessment (Stage 0 Triage)
+Directory_Triage — Interactive Checkbox Selection Tab
+Walkthrough
+Yes.; - Please register the new skills 
+And yes,; let's start with a generalized scrub of anywhere we have ahead of time. 
+Then maybe we have a prioritization tree for drives needing / ripe for scrubbhy scrub? 
+goal goals skills 
+
+
+Registered the new drive-manifest-recon skill (DD-13 Two-Stage Drive Recon Scout & Living Manifest Mesh) and kicked off /goals execution.
+
+Currently running G2 (task-497): a deeper generalized Stage 0 Directory Scout (--max-depth 2 --rollup-depth 3) across your entire My Drive so nested subdirectories are also inventoried and ranked before G3 runs the selective deep scrub + Living Summary Docs mesh and G4 builds the Drive Scrub Prioritization Tree (DD-11 style). I will continue automatically once task-497 reports back.
+
+Alright.. 
+new goal goals skills 
+...
+We want another skill which takes the initial scan and second scan,; 
+And then maps out a new drive directory outline,;
+Zero file / folder moves...
+Creates entirely new copies in the new destination. 
+We will then later retire the previous directories into an archive, 
+After validation of version control and whatnot. 
+^ Please work on the plan for design docs for the last prompt I submitted before running outta quota. 
+
+I'll check which copy primitives the CLI offers so the plan rests on what exists. This is read-only, and the Wave 1 scrub (task-513) keeps running in the background.
+
+I've written the Variant 3 plan to implementation_plan.md. I haven't changed any code or run any copy commands, so it needs your approval before I build anything.
+
+The plan has a read-only planner that proposes the new outline from the Stage 0 triage and the Variant 1 manifest. A separate copier then builds it with mkdir and cp only. I checked that gdrive mutate cp supports a --parent folder, so it can copy into the new destination. The copier defaults to a dry run. It also checks the size and md5 of each copy. The plan also covers a new skill and a DD-14 design doc, and retiring the old folders is a later, separate step.
+
+Questions for you (also listed in the plan):
+
+Where should the destination root go?
+Which taxonomy do you prefer: forum → case → year, or case first?
+Should I copy only the folders already scrubbed, or all of My Drive?
+Should duplicate files be copied once or kept everywhere?
+What should the archive folder be called?
+Is there a cap on how many files to copy?
+
+The Wave 1 scrub (task-513) is still running, at about 275 of 417 files.
+
+Implementation Plan
+Proceeded with
+Implementation Plan
+
+The dry run is still going in the background, and I'll check the result when it finishes.
+
+The planner and copier dry run both worked, and the guard check found no mv, trash or delete in the copier. The exit code 1 is just that check finding nothing.
+
+Planner: with --only-selected it mapped 16 roots (722 files) into a proposed Restructured_2026 outline. Output is restructure_plan.json.
+Dry run: I marked the first two roots as approved in a temporary pilot plan. The copier reported 212 files it would copy and wrote nothing to Drive.
+Case folders: case-number detection found nothing in these folder names, so every legal folder landed under Legal/Uncategorized_Case. The grouping needs a better rule.
+Not done yet: I haven't done size or md5 validation, the Restructure_Plan Sheet tab with approve checkboxes, the drive-restructure-copy skill, the DD-14 doc, or the verify_all.sh tests. No live copy has run either.
+
+You didn't answer the open questions, so I used these defaults: a destination root named Restructured_2026, forum then case taxonomy, and selected folders only. Tell me if any should change.
+
+The Wave 1 scrub (task-513) was still running at about 325 of 417 files at my last check.
+
+Next I plan to fix the case grouping, add validation and the Sheet tab, then run a one-folder live copy pilot. Should I go ahead, or do you want to change the defaults first?
+
+The Wave 1 scrub (task-513) did not finish cleanly. The process exited with code -1 in the middle of syncing the per-directory summary Docs.
+
+Done: the crawl processed all 417 files. manifest.json and MANIFEST.md were written at 06:20, and the log shows about 25 summary Docs synced under the 7-Eleven & Lyon root.
+Not confirmed: the log has no COMPLETED line and no error or traceback. The Docs for the other seven roots (AJR v Grayhound, Settlement Rebuttals, Huff v. Lahontan, ADA Madrid, LA Law Group, 00_Central_Design_Docs, Alma Vida) were not logged as synced. The Sheet and Canonical Doc update also isn't confirmed.
+
+I can rerun the same command to finish the remaining Docs. It resumes from the incremental cache, so it should be quick. I haven't started it yet. Should I?
+
+Your quota is very limited for me,;- so project your abilities before continuing. skills 
+/skills radar (quota-lean)
+
+Now
+
+drive-manifest-recon: Rerun the unfinished Wave 1 Doc sync. It resumes from the cache, so it's cheap and needs no LLM.
+local-first-triage: Keep everything deterministic, with no subagents and no LLM. This is the quota saver.
+dd-repo-sync: Register DD-14 for Variant 3 after approval. One small doc.
+
+Next
+
+gsheets: Add the Restructure_Plan tab with approve checkboxes.
+gdrive: Run the copy pilot, with mkdir and cp only.
+goals: Update the DD-11 progress table and prioritization tree.
+save_skill: Register drive-restructure-copy.
+
+Standby: gcalendar, gdocs, gmail, gslides, github, drive-manifest-recon variants, pixel-mesh-deploy, pixel-xl-portal-sync, kinesthetic-input-lab, env-setup, generative_ui, migrate-workflows, web-app-development, skills
+
+Gaps: a drive-retire-archive skill for the later gated archive step.
+
+Quota-lean order, one cheap step at a time:
+
+Rerun the Wave 1 scrub to finish the Docs. This is a script with no model cost.
+Fix case grouping, add md5 validation, run a one-folder live copy pilot.
+Add the Sheet tab, the skill and DD-14, all in one batch.
+
+Say "go" and I'll start with step 1. Or tell me which steps to skip.
+
+Alright, siounds good. Go for it
+
+I've restarted the Wave 1 scrub (task-547) to finish the remaining Docs. It resumes from the cache, so it should be quicker than the first run. I'll report back when it finishes.
+
+The second attempt (task-547) also exited with code -1, and its output was empty because I had piped it through tail. I couldn't tell whether it finished or was cut off.
+
+I've relaunched it as a detached process that writes to /tmp/wave1.log. That way I can read the log and see whether it completes. I'll check the log and report back.
+
+We want to stage between the plan for dir outline vs the actual execution. 
+
+I added a staging gate between the plan and the copy. Nothing has been copied.
+
+The flow is now PROPOSED → STAGED → APPROVED → execute. drive_restructure_stage.py has two commands:
+
+stage: it checks the plan for destination collisions and writes a review preview, STAGED_OUTLINE.md. It also needs no Drive access.
+approve: it requires the plan to be staged with zero collisions. You then approve rows with --ids or --all.
+
+The copier now refuses --execute unless the plan is APPROVED. I tried it on the current plan (staged, not approved) and it refused. Staging that plan found 16 roots, 722 files and 0 collisions. Dry runs still work at any stage.
+
+Wave 1 is still running detached. I haven't read /tmp/wave1.log yet.
+
+Review manifest_output/STAGED_OUTLINE.md and tell me which rows to approve for the one-folder pilot. The legal folders all land in Uncategorized_Case, so I'll fix the case grouping before the live copy unless you'd rather skip it.
+
+Think we can do a demo using any and all research, study, or code projects? 
+We should have a few (numerous) dir full of those. 
+
+I built and staged a demo plan from the non-legal folders. It hasn't been copied or approved yet. I also found that the Wave 1 scrub failed.
+
+Demo plan
+
+It covers 87 top-level folders with 4,877 files. Legal and ADA/medical folders are excluded.
+The staged preview is manifest_output/DEMO_STAGED.md, with 0 collisions. The destination root is Restructured_Demo.
+83 of the 87 folders landed in General and 4 in Scratch_Unsorted. The planner's forum-to-folder names don't match the triage forum labels, so nothing was sorted into Code, Design_Docs or similar. I need to fix that mapping before the copy, or the demo outline won't look useful.
+
+Wave 1 scrub failure
+
+The detached run crashed when updating the Canonical Doc. gdocs mutate import-md exited non-zero on MASTER_MANIFEST_GDOCS.md. The manifest is probably too large for the import, but I haven't confirmed that.
+The manifest files and per-directory Docs are written. The Canonical Doc and Sheet updates are not confirmed.
+
+Choices for you
+
+For the demo, should I copy all 4,877 files, or only the code, research and design folders (with the mapping fixed)? Copies are free of moves and deletes, but 4,877 files is a lot of Drive operations. I suggest a capped pilot of about 5 folders first.
+For the Canonical Doc, I can skip it (use --no-export-gdoc or similar) and rely on the Sheet and manifest.json. Or I can split the markdown into chunks. Which do you prefer?
+Hmm......
+
+Alright,; let's try one more special scan n scrub GAS / Tool Code combo. 
+
+This one, working from the synposis scan, we want to find Files or Directories which are long lost yet may be useful or relevant to modern projects,; or a nostalgic callback, or some other relevance forgotten. 
+
+goal goals skills 
+
+I built the Rediscovery Scout, "Variant 4", and ran it on the current manifest. Nothing was written to Drive.
+
+Script: drive_rediscovery_scout.py. It is deterministic, with no LLM and no downloads.
+Method: it learns "modern themes" from file and folder names modified in the last 45 days. It then scores files untouched for 90 days or more. The score combines overlap with those themes, nostalgia cues (prototype, research, first, original and similar), file age, and code-like file types.
+Results: 191 of the 417 scanned files qualify. Output is REDISCOVERY.md (top 40 files and top 15 directories) and rediscovery.json.
+Limits:
+It only sees the 417 files scrubbed so far, and almost all of them are legal.
+Most flagged files are legal drafts that overlap current case work. Real "long-lost" code and research finds need a deep scrub of the code, research and design roots first.
+The nostalgia cue matching is crude.
+I haven't built the Apps Script version yet, so there's no parity with the Python one.
+The /goals DD-11 board and a DD doc for this variant are also not done.
+
+For the next step I suggest a deep scrub of the code, research and design roots, run as a detached job. Then I'd rerun this scout and build the .gs version. Should I go ahead?
+
+Great plan. 
+Yes,; please do. 
+
+The deep scrub of the non-legal roots is running as a detached job. I haven't seen the list of roots it picked or its output yet, so I don't know how far it has got.
+
+What it covers: up to 12 top-level folders from the triage, ranked by priority score. Legal and ADA/medical folders are excluded, and so are folders with more than 250 files.
+Where it writes: manifest_output_code/ only, so the legal manifest in manifest_output/ is left alone. It does no Drive writes and leaves out the Canonical Doc export that crashed Wave 1. The log is /tmp/code_scrub.log.
+
+When it finishes I'll rerun the rediscovery scout on the new manifest. I'll also read the Wave 1 log for the Canonical Doc crash.
+
+Status update and results? 
+
+The deep scrub of the code, research and design roots finished with 0 errors. It covered 589 directories and 1,457 files. The rediscovery scout flagged 519 of those files as dormant for 90 days or more. Full list: REDISCOVERY.md.
+
+Top finds, mostly from /X SDCard Backup
+
+Mesh and device tooling: colab_mesh_bridge.py, copilot_mesh_adapter.py, scrcpy_connectivity_sentinel.py, scrcpy_connectivities_hub.py, pixxl_omni_404_port_responder.py and multimodal_compression_agent_mesh_arena.html. All are in /X SDCard Backup/Backups/verified_mesh_documents_copy2, about 102 days old. These look relevant to your current Pixel mesh and ADB work.
+Django dashboard (silverrosesservers/mysite/dashboard): models.py, views.py and four migrations that add a badge-record model with an IP address and client fingerprint. They are about 106 days old. These could be reused for the badge and incident work.
+Directories worth a look:
+Gemini_Conversation_Backups: 78 items.
+00_MindMesh_Core.
+The Tri-Faction Isometric Auto-Battler source: two versions, both dated 2026-08-02. This is the nostalgia pick.
+AGY Shared Projects AJRose / AJ_AG_Go2_Backup_2026-07-23_2330.
+
+Caveats
+
+Some of this is duplicate backup copies. The "modern overlap" score is partly inflated because folder words like "backup" and "sdcard" match each other.
+I haven't read the file contents, so "relevant" is based on names, folder paths and age only. The synopses were not used to pick the themes.
+Nothing was written to Drive. The Sheet and Docs were not updated for this scan.
+
+Still open from earlier
+
+The Wave 1 Canonical Doc import failure, which I haven't diagnosed yet. The staged demo copy (pilot, not run).
+The Apps Script version of the scout, and the DD doc for it.
+
+Next I can dedupe the results by md5 and down-weight the folder-name matches. I can also build the .gs version. Which should come first?
+
+Let's consider any other intelligent addons or routes to go about this thru. 
+
+Minmizing any AI / LLM compute wherever avoidable. 
+plan  ? skills 
+
+I've written the plan for zero-LLM add-ons to implementation_plan.md. It needs your approval before I change any code.
+
+It ranks ten add-ons, all rules or algorithms with no model calls. The top three are:
+
+md5 and near-duplicate grouping.
+Cleaner scoring that ignores path words like "backup".
+Splitting the Canonical Doc so the Wave 1 import stops failing.
+
+The plan also has a short /skills radar. Nothing is built yet.
+
+Questions for you:
+
+Which add-ons should go first? My suggestion is 1, 2 and 8, then 3 and 5.
+Should the Canonical Doc be dropped or split into chunks?
+Should the Variant 3 copy treat duplicates as copy once?
+Implementation Plan
+Go ahead and proceed in your best approach. goals goal skills Carry on!
+
+I built three of the ten add-ons, and ./verify_all.sh still passes (6/6 tests). No new tests cover the new code yet.
+
+What changed
+
+Duplicate collapsing: the rediscovery scout now groups files by md5, or by cleaned title plus size when there's no md5. It keeps the top-scored copy and notes how many duplicates it hid. On the code scan, candidates dropped from 519 to 248, and the repeated "mesh copy2" files no longer fill the top of the list.
+Cleaner scoring: common path words (backup, sdcard, copy, shared and similar) no longer count as themes.
+Canonical Doc crash fix: the markdown is now capped at 400 KB and links to the full MANIFEST.md. A failed import is also non-fatal now, so the Sheet sync after it still runs. This fix is untested against a live import.
+
+Top finds after dedup
+
+The badge-record migrations and dashboard.html from silverrosesservers/mysite.
+NAVIGATION_MANIFEST.json in 00_MindMesh_Core.
+The Pixel XL deployment and Firebase mesh guides under SnakePong-Linux-Portal-Transfer.
+The "Project Project" starter guide.
+Sat high def old.png, as a nostalgia pick.
+
+Still to do: the version-chain detection, the cross-reference graph, the Apps Script version of the scout, and a DD doc and skill for it. The Variant 3 pilot copy hasn't run either. Updated outputs are in REDISCOVERY.md.
+
+Should I continue with version chains and the cross-reference graph next, then the Apps Script version?
+
+What do you think we should do from here? 
+I was thinking 
+Putting any of these docs into corresponding dirs for current projects
+
+Your idea fits Variant 3 and keeps its copy-only rule. I'd do it as "project bundles", in this order:
+
+Define your current projects (about 5 to 8). From what the scans show, likely candidates are Pixel mesh / AntiGravity, the Drive manifest suite, the badge and ADA incident dashboard, MindMesh, and the active legal cases. I'd propose these from folder names, and you confirm or edit the list.
+Match files to projects without a model. Score each rediscovered file by keyword overlap with a project, plus shared folder ancestry and file type. Anything with a low score stays unassigned.
+Stage it. Add a Project_Bundles section to the staged outline, with one destination folder per project, for example Restructured/Projects/<Project>/Rediscovered/. You review it with the same plan → staged → approved flow as before.
+Copy a small pilot. One project bundle first, using cp only and md5 checks. No moves, deletes or trashing, and the originals stay in place.
+Leave a link note. Each bundle gets a short README listing the source of each copied file and its link, so you can trace it back.
+
+Before I start: which projects should count as current? And should low-confidence matches be left out or copied into an Unsorted folder inside each bundle?
+
+If you'd rather skip the project list, I can propose one from the triage data and show it for approval.
+
+Go ahead and carry on as though it were a goal with goals and skills 
+No it's not f****** funny sir. Anyway, moving along, I need you to share my joy where my plans baseline quota was changed and reconfigured and refreshed intelligently for Gemini compute and I emulated. Anyway, I still see that your plans baseline quote will refresh on 12:10 at some errant time, which is fine because now it's been sold and I can access more than one of my Grant compute and my charitable compute and my private sector compute that was otherwise being formed out to other people intelligently until they got usurped like I did by people who were trying to cut Golden gooses without doing the 401c3 charitable intentions that we did couldn't
+
+Glad to hear your quota baseline got refreshed and unlocked! Let me load the goals skill instructions so I follow your exact DD-11 Goal Board, forum/decorum rules, and /skills radar format, and then start building the deterministic Project Bundle Matcher & Staged Copy pipeline.
+
+All objectives across the four-variant Drive suite (DD-13 + DD-14) are complete, verified (./verify_all.sh: 5/5 stages, 8/8 parity & safety tests passing, 0 errors), and synced live to Google Drive & Google Sheets using 100% deterministic T0 compute (0% LLM tokens) and zero moves, trashes, or deletes (sourceMutations: 0).
+
+See the updated walkthrough.md and the new bookmark cards above for the full breakdown.
+
+1. /goals DD-11 Multi-Goal Board (rev: 5++ | Tier Ceiling: T0 + T2 — 2 CPU / 7 GB RAM / No Local LLM / 0 Cloud LLM Calls)
+Goal / DD-11 ID	Deliverable	Forum & Attached Skills	Tier Used	Progress	Status
+G1 (T1#6)	Finish Wave 1 + 1b Deep Scrub (1,836+ unique files, 67 Dir Summary Docs), fast-cap Canonical Doc (drive_manifest_indexer.py), & back-link Directory_Triage	Court/Recon · drive-manifest-recon, gdocs, gsheets	T0	[████████████████████]	DONE
+G2 (T1#7)	Variant 4 Rediscovery Scout + Dedup/Version-Chain/XRef/Project Router (drive_rediscovery_scout.py + DriveManifestIndexer.gs) -> Rediscovery_Bundles (436 deduped gems)	Code/Drive · gsheets, local-first-triage	T0	[████████████████████]	DONE
+G3 (T1#8)	Variant 3 Copy-Only Planner & PROPOSED -> STAGED -> APPROVED Gate (drive_restructure_planner.py, drive_restructure_stage.py) -> Restructure_Plan (0 collisions)	Code/Drive · gsheets, gdrive	T0	[████████████████████]	DONE
+G4 (T1#9)	Live Copy-Only Current-Project Bundles Demo (drive_restructure_copier.py): 30/30 files copied & MD5/MIME-verified + 6 README_PROVENANCE.md ledgers in 00_Rediscovered_Project_Bundles_Demo_2026 (idempotent re-run: skippedIdempotent=30)	Drive · gdrive	T0	[████████████████████]	DONE
+G5 (T1#10)	Author & mirror DD-14 + update DD_INDEX_MIRROR.md & DD-11 (incl. Wave 1–3 Scrub Prioritization Tree) to 00_Central_Design_Docs	Design Docs · dd-repo-sync, gdrive	T0 + T2	[████████████████████]	DONE
+G6 (T1#11)	Register drive-restructure-copy skill & update drive-manifest-recon skill	Meta/Skills · skills	T2	[████████████████████]	DONE
+G7 (T1#12)	Expand verify_all.sh, test_apps_script_logic.mjs, test_parity_and_pipeline.py, README.md, & SETUP_AND_OPERATIONS.md	Code/Repo	T0	[████████████████████]	DONE
+2. /skills Radar
+Now (Active & Registered for Immediate Use):
+drive-restructure-copy (New — DD-14): Run Variant 4 Rediscovery bundling or approve staged rows on Restructure_Plan (--from-sheet) for verified copy-only migration.
+drive-manifest-recon (Updated — DD-13): Run Wave 2 selective deep scrubs (T3#5) across the remaining 6 high-priority folders (AA Mdh Lyon, Yerington, RECONHCS, AntiGravity_Shared).
+local-first-triage / goals: Keep T0 deterministic execution as the default baseline.
+Next (Upcoming Device & Governance Waves):
+pixel-mesh-deploy & pixel-xl-portal-sync: Pull the newly bundled 01_Pixel_Mesh_Portal_Suite blueprints/bridges into the Pixel 9 Pro XL portal (T2#1–T2#2).
+dd-repo-sync & gsheets: Track T3#5–T3#7 progress on the 7-tab Central Master Sheet.
+Standby: gcalendar, gdocs, gdrive, github, gmail, gslides, kinesthetic-input-lab, env-setup, generative_ui, migrate-workflows, web-app-development, skills.
+Skill Gap (Deferred by Design — T3#7): drive-retire-archive — separate gated archive-retirement skill to build only after you review 00_Rediscovered_Project_Bundles_Demo_2026 and sign off on version-control parity.
+3. Paste-Ready /goals Resume Prompt (Next Session / Wave 2)
+markdown
+
+/goal Activate skills goals, skills, local-first-triage, drive-manifest-recon, drive-restructure-copy. COMPUTE: Run Stage 0 probe; keep T0 deterministic scripts first (0% LLM tokens). GOAL QUEUE:
+
+[T3#5] Run Wave 2 Selective Deep Scrub on the 6 queued high-priority roots in DD-11 §2B | forum:Drive/Court | DoD:0 parse errors + Summary Docs synced + Directory_Triage back-linked | gate:./verify_all.sh
+[T3#6] Read user-checked Approve? rows from Restructure_Plan (gid=1350131092) and run copy-only verified execution | forum:Drive | DoD:sourceMutations==0 & verifiedOk==copied | gate:validation_report.json RULES: Never move, overwrite, trash, or delete source files. Print DD-11 progress bars after each milestone.
+Rediscovery_Bundles — Dormant Gems & Current-Project Checkboxes
+Restructure_Plan — Staged Copy-Only Outline & Approve Checkboxes
+00_Rediscovered_Project_Bundles_Demo_2026 (Copy-Only Verified Bundles)
+Walkthrough
+How can we take the inspiration of this project and functionality,; and [preferably to AI Studio] port it to another dev environment [maybe AGY CLI on Pixel9 XL],- such that it can sort and organize a new version of the directory tree on the PixXL SDCard. 
+
+
+
+Because the entire four-variant suite (DD-13 + DD-14) was already built with stdlib-first deterministic T0 Python and a modular source abstraction (LocalDirectorySource alongside WorkspaceCliSource), porting it to AGY CLI on your Pixel 9 Pro XL Debian Terminal (to organize /mnt/shared / SDCard storage) and pairing it with Google AI Studio as a zero-timeout review/control plane is very clean.
+
+Let me inspect pixel-mesh-deploy and LocalDirectorySource so the exact paths, mount points, and AI Studio handoff match your real Pixel 9 Pro XL setup.
+
+Aha — look how well your existing pieces fit together! Half of the port already exists inside this repo:
+
+Variants 1, 2, and 4 ALREADY run natively on local filesystems (--local-dir)!
+Both drive_directory_scout.py and drive_manifest_indexer.py already implement LocalDirectorySource, which crawls any local POSIX path (such as /mnt/shared on your Pixel 9 Pro XL Debian Terminal Beta or /sdcard via Termux/ADB), assigns deterministic SHA-1 IDs (dir-<hash>, file-<hash>), computes real md5 / sha256 checksums at local flash speeds (no Drive API rate limits!), and outputs the exact same directory_triage.json, manifest.json, and rediscovery.json.
+The only piece that currently calls gdrive directly is drive_restructure_copier.py — adding a LocalFilesystemCopier backend (os.makedirs + shutil.copy2 or os.link / reflink + SHA-256 byte-for-byte verification, with mv/unlink/rmtree statically banned) completes the 100% local Pixel XL SDCard engine.
+
+Here are the three best architectural routes to bridge Pixel 9 Pro XL SDCard (AGY CLI / Debian Terminal) + Google AI Studio, ranked so they can work standalone or together:
+
+Route 1 (Recommended Hybrid): Local T0 Engine on Pixel 9 Pro XL + AI Studio "Architect" Loop
+
+Keep all heavy disk I/O, hashing, and copying 100% local on the Pixel 9 Pro XL (0 tokens for crawling/copying), and use Google AI Studio strictly on the compact JSON/Markdown index when you want custom semantic re-grouping (or keep 0% LLM when T0 rules are enough):
+
+On Pixel 9 Pro XL Debian Terminal (AGY CLI / /mnt/shared):
+Run wakelock on so Android doesn't freeze the Debian VM mid-scan.
+Stage 0 & 1 (--local-dir /mnt/shared): Crawl /mnt/shared (AntiGravity_Shared, antigravity_hub, antigravity_compendium, Download, old SDCard backups) at flash speed (~5,000 files/sec metadata, zero cloud calls) -> emits sdcard_triage.json, sdcard_manifest.json, and sdcard_rediscovery.json.
+In Google AI Studio (Two ways to connect — Zero manual file uploads if desired):
+Option A — File Upload / Structured Output Prompt (Simplest, Air-Gapped): Drop DIRECTORY_TRIAGE.md + REDISCOVERY.md (a few chục KB instead of gigabytes of raw files) into an AI Studio System Prompt configured with a Structured JSON Schema matching restructure_plan.json. Ask Gemini in AI Studio to refine project buckets, rename messy folders, or spot cross-project links, and export the resulting restructure_plan.json (stage: "PROPOSED").
+Option B — Live Function-Calling / MCP Bridge via pixxl_portal_hub.py (DD-06 + DD-10): Expose 4 read/stage-only tools on your existing Pixel XL Edge Gateway (:8088 / Tailscale Funnel /mcp, or an AI Studio Build Web App talking to http://localhost:8088 in Android Chrome right on the Pixel!):
+sdcard_scout_triage() (read-only)
+sdcard_rediscovery_bundles() (read-only)
+sdcard_stage_plan(plan_json) (PROPOSED -> STAGED, collision check + free-space check)
+(Execution stays gated behind your explicit terminal --execute or :8088 [Approve & Copy] button so an LLM can never unilaterally touch your filesystem.)
+Back on Pixel 9 Pro XL (LocalFilesystemCopier, Copy-Only):
+Pre-flight Storage Guard (crucial on SDCard/UFS!): Sums bytes of approved rows (minus MD5-deduped files) and checks shutil.disk_usage('/mnt/shared').free with a hard <= 85% storage ceiling before copying a single byte.
+Copy-Only Execution: Builds /mnt/shared/00_PixXL_Restructured_2026/... using shutil.copy2 (preserving timestamps, or --hardlink / --symlink-large-media for multi-GB videos/APKs/zips so you organize a brand-new directory tree using ~0 extra GB while still leaving the old tree 100% intact!), verifies SHA-256 on every copied file, and writes README_PROVENANCE.md + copy_ledger.jsonl.
+Route 2: AI Studio "Build" App (Browser UI) + Local Python Companion (:8088 Portal Tab)
+
+Google AI Studio's Build (Applet) mode can generate/host a visual interactive Tree & Checkbox Inspector (just like our Directory_Triage, Rediscovery_Bundles, and Restructure_Plan Google Sheets tabs, optimized for Pixel 9 Pro XL's screen / low-strain touch):
+
+In Android Chrome on the Pixel XL, the UI loads sdcard_triage.json + sdcard_rediscovery.json from http://localhost:8088/api/sdcard-index (or via standard browser File System Access API / drag-and-drop JSON, needing zero server!).
+You toggle checkboxes, drag folders into Current-Project Bundles, optionally hit "Ask Gemini (AI Studio API key, optional) to suggest cluster names" on ambiguous TBS / Unsorted folders only, and click Download restructure_plan.json (APPROVED) -> run one AGY CLI command in Debian Terminal to materialize the copy-only tree.
+Route 3: Pure AGY CLI Standalone Package (pixxl-sdcard-organizer, 0% Cloud / 0% AI Studio Required)
+
+Package the 5 Python scripts into a self-contained zero-dependency CLI module inside pixel-xl-suite/tools/sdcard_organizer/ (synced to your Pixel XL via pixel-xl-portal-sync):
+
+Interactive ANSI/TUI or Markdown staging checklist right inside Debian Terminal (cds -> pixxl-organize scout -> pixxl-organize rediscover -> pixxl-organize stage -> pixxl-organize copy --execute).
+Handles Android/SDCard-specific quirks automatically:
+Skips Android & Linux system/build noise (Android/data, Android/obb, .thumbnails, .Trash*, LOST.DIR, node_modules, .gradle, build/intermediates, __pycache__, .git internals — copying git repos cleanly as whole units or skipping .git blobs per flag).
+Normalizes FAT32/exFAT/FUSE-illegal characters (:, ?, *, ", <, >, |) that crash copies on Android /mnt/shared (virtiofs / Android Storage Manager FUSE mount)!
+Key SDCard-Specific Upgrades We Should Include (DD-15 Candidate)
+Android FUSE / exFAT Filename Sanitizer: Even though Debian sees POSIX paths, /mnt/shared is backed by Android's storage layer where colons ([0.11]: Email...) or trailing spaces fail open()/copy2() — sanitize_segment() already strips [\\/:*?"<>|] and trailing dots/spaces, which protects /mnt/shared out of the box!
+Smart Large-File Strategy (--large-file-mode copy|hardlink|symlink|manifest-only): Prevents a 20 GB .tar.gz, .apk, or screen-recording backup on SDCard from doubling disk usage while still placing it in the new organized tree.
+Git-Repo Boundary Detection: If a directory contains .git/ or build.gradle / package.json, treat the project root as an atomic project unit (ATOMIC_REPO_TREE) rather than scattering individual .py/.html files out of their repository structure (while still letting Variant 4 copy extra rediscovered standalone docs into <Project>/Rediscovered_Docs/).
+How would you like to proceed?
+
+If you want to build this next (we can /plan it as DD-15 first, or jump straight in), let me know:
+
+Target Architecture: Do you want Route 1 + Route 3 combined (a standalone pixxl_sdcard_organizer.py local copy-only CLI for AGY CLI on /mnt/shared plus an AI Studio Structured-JSON prompt/schema + :8088 HTML Staging UI)?
+Large Media / Archives on SDCard: For files over e.g. 100 MB (videos, .tar.gz, .apk), should the new tree make full byte copies (shutil.copy2), symlinks/hardlinks (near-zero extra storage), or configurable per run?
+Delivery to Pixel 9 Pro XL: Should we bundle it directly into pixel-xl-suite (via dd-repo-sync + pixel-xl-portal-sync) so a single gdrive readonly download on your Pixel XL brings it live?
+Shortcuts for substitution in cases where it'd not make sense to clone / copy the entire large document. 
+
+Yes, route 1 & 3 in synchrony. 
+
+Affirm regarding the GitRepo consideration, if already atomic [great reference nomenclature], then we could simply port over a dir referencing the content, some meta data, and the routes for being able to unfold it should we want / need it in the next location... 
+
+Anything else before we continue? 
+
+Let me do a quick 2-second check to see if pixel-xl-suite is already present locally in /home/antigravity (or only on Google Drive / GitHub) so we don't miss anything before locking down the final edge cases.
+
+Look how crucial that check was — AND there are 3 razor-sharp Pixel 9 Pro XL / Android /mnt/shared architectural details worth confirming right now before we build so nothing ever trips on Android's storage layer:
+
+1. Android /mnt/shared Shortcut Reality (Why Dual-Format Shortcuts Win)
+
+On the Pixel 9 Pro XL Debian Linux Terminal Beta, /mnt/shared is mounted over Android's shared storage (virtiofs / Android FUSE emulate-sdcard layer), where POSIX ln -s symlinks and ln hardlinks are often blocked (EPERM / ENOSYS) even though they work inside Debian's native ~ (ext4).
+
+Solution — Universal "Pointer Stub" Shortcuts (works on both /mnt/shared, Android file managers, Chrome, and Debian ext4):
+If the target filesystem supports native POSIX symlinks (ext4 inside ~/...), optionally drop a real symlink alongside the stub.
+Always write a lightweight, universal <filename>.shortcut.json + clickable <filename>.shortcut.html (or .md) (~1 KB instead of 2 GB!) containing:
+Original absolute path, SHA-256 / size / modified timestamp, and MIME type.
+One-command Unfold / Materialize recipe (pixxl-sdcard unfold <stub> -> copies the real bytes on demand when needed, verifying SHA-256!).
+Threshold: Default to full byte-copy (shutil.copy2) below 50 MB (configurable --shortcut-over-mb 50), and substitute a Pointer Stub above 50 MB (or for heavy extensions like .mp4, .mkv, .apk, .aab, .iso, .img, .tar.gz, .zip > 50 MB).
+2. "Capsule Stub" Directories for Atomic Repos (ATOMIC_REPO_CAPSULE)
+
+Your idea for already-atomic repos (.git, package.json, build.gradle, Cargo.toml, pyproject.toml) is super clean. Instead of duplicating thousands of repo files + build caches on the SDCard, the new tree creates <Project_Name>.repo_capsule/ containing:
+
+REPO_CAPSULE.json — exact source path, Git remote URL(s), active branch, HEAD commit hash, dirty/clean worktree status, top-level tree manifest, and entrypoints.
+README_CAPSULE.md — human/LLM summary + synopsis of key docs (README.md, DD_*.md) inside that repo.
+unfold_repo.sh — executable 1-liner supporting three unfold modes whenever you actually want it materialized in the new spot:
+--mode clone (clean git clone --local — zero .gradle/node_modules bloat!)
+--mode worktree (git worktree add linked back to original commit graph)
+--mode copy (full verified byte copy excluding build-cache noise).
+3. Two Tiny Confirmations Before We /plan or /goal Build (DD-15)
+Shortcut Size Threshold: Does 50 MB sound right as the default cutoff (< 50 MB = full verified byte copy; >= 50 MB = lightweight Pointer Stub + pixxl-sdcard unfold), or would you prefer a tighter threshold like 25 MB (or 10 MB for binary archives/media)?
+Packaging & Sync Target: pixel-xl-suite.tar.gz (1BhT9nBL7r4DBGImkFOHur69ViGjG-vc9) is right there on your Drive! Should we:
+Build the standalone pixxl_sdcard_organizer/ + AI Studio Kit (AI_STUDIO_SYSTEM_PROMPT.md, restructure_plan.schema.json, and a self-contained HTML Stager/Visualizer for :8088 / AI Studio Build) inside /home/antigravity/drive-manifest-indexer/pixxl_sdcard_port/, AND
+Fold it cleanly into pixel-xl-suite (via dd-repo-sync as DD-15 + pixel-xl-portal-sync + a new pixxl-sdcard-organize /skills entry) so one command on your Pixel 9 Pro XL pulls the whole thing ready to run on /mnt/shared?
+
+Once you confirm those two defaults (or say /plan or /goal to roll with 50 MB + full pixel-xl-suite integration), we are ready to go!
+
+Have a $1,337 1TB variant. So: At current 500GB usage, with many apps installed I do not use and havent updated nor played... We have plenty of wriggle room. 
+
+Otherwise, 25 / 50,; maybe an intelligent float / flux rather than a static number? 
+
+However you see fit. 
+
+
+A 1 TB Pixel 9 Pro XL with ~500 GB free gives us awesome headroom — and an Adaptive Dynamic Flux Cutoff (compute_flux_shortcut_threshold) is way smarter than a dumb static megabyte wall!
+
+Let me inspect pixel-xl-portal-sync and unpack pixel-xl-suite.tar.gz (1BhT9nBL7r4DBGImkFOHur69ViGjG-vc9) so our DD-15 Adaptive SDCard Organizer + Atomic Repo Capsules + AI Studio Bridge integrates seamlessly into both /home/antigravity/drive-manifest-indexer/ and your live pixel-xl-suite portal/tarball!
+
+WHOA — pixel-xl-suite.tar.gz (2.1 MB) is right here, complete with edge_mcp_gateway.py, pixxl_portal_hub.py, portal_registry.json, verify_dds.py, verify_integrity.py, and stamp_versions.py! Let's unpack /tmp/pixxl_inspect/pixel-xl-suite.tar.gz into /home/antigravity/pixel-xl-suite and inspect its top-level scripts (verify_all.sh, verify_dds.py, portal_registry.json, edge_mcp_gateway.py) so our port slots right into pixel-xl-suite with 100% conformance!
+
+OH!! Unpacking pixel-xl-suite into /home/antigravity/pixel-xl-suite reveals the entire unified ecosystem — complete with git history (.git), edge_mcp_gateway.py, pixxl_portal_hub.py, portal_registry.json, install_skills_pixel_xl.sh, verify_dds.py, stamp_versions.py, and verify_integrity.py! Let's check git remote -v and git status inside /home/antigravity/pixel-xl-suite, plus view portal_registry.json (tail) and edge_mcp_gateway.py (tool registration section) so we can see how clean the integration is!
+
+edge_mcp_gateway.py#L60-160
+Your plan's baseline quota will refresh on 12/7/2026, 1:29:32 PM. You can upgrade to a Google AI Ultra plan to receive higher rate limits. Upgrade to AI Ultra.

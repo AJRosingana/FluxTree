@@ -1,0 +1,6 @@
+{
+  "name": "FluxTree",
+  "description": "Deterministic T0 Android SDCard directory scout, adaptive flux shortcut & atomic repo capsule stager, and copy-only materializer with AGY CLI and AI Studio export bridge.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
